@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>PDF → Painel (com OCR) + Filtros → Colunas</title>
+<style>
+  :root{
+    --bg1:#2b2f36; --bg2:#1f2329;
+    --accent:#00e676; --accent2:#00c853;
+    --panel:#0d1117; --card:rgba(255,255,255,.06);
+    --border:rgba(255,255,255,.1);
+    --hlrow: rgba(0,230,118,.14);
+  }
+  *{box-sizing:border-box}
+  body{
+    font-family: Arial, sans-serif;
+    background: linear-gradient(135deg, var(--bg1), var(--bg2));
+    min-height:100vh; margin:0; color:#fff;
+    display:flex; align-items:flex-start; justify-content:center;
+  }
+  .container{
+    width:98%; max-width:1600px;
+    background:rgba(0,0,0,.30);
+    border-radius:16px; padding:22px;
+    box-shadow:0 10px 24px rgba(0,0,0,0.25);
+    margin:18px 0;
+  }
+  header{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
+  h1{font-size:22px; margin:0}
+  .sub{opacity:.9; margin:4px 0 0; font-size:13px}
+  .badge{display:inline-block; padding:4px 8px; border-radius:999px; background:rgba(255,255,255,.2); margin-left:6px; font-size:11px}
+
+  .panel{
+    margin-top:14px;
+    background:var(--panel); border-radius:14px; border:1px solid var(--border);
+    overflow:hidden; display:flex; flex-direction:column; min-height:520px;
+  }
+  .panel-head{
+    padding:10px 12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    background:rgba(255,255,255,.05); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:2;
+  }
+  .panel-title{font-weight:700; font-size:15px; margin-right:auto}
+  .panel-body{padding:14px; max-height:70vh; overflow:auto}
+
+  .below{ display:grid; gap:16px; margin-top:16px; grid-template-columns: 1.2fr 0.8fr; }
+  @media (max-width:1100px){ .below{grid-template-columns:1fr} }
+  .card{ background: var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; }
+  .row{display:flex; gap:10px; flex-wrap:wrap; margin:10px 0}
+  .row > *{flex:1 1 200px}
+  input[type="file"]{background:#fff; color:#333; border-radius:10px; padding:10px; width:100%}
+  select, input[type="number"], input[type="text"], textarea{width:100%; padding:10px; border-radius:10px; border:0}
+  button{background:var(--accent); border:none; border-radius:12px; padding:10px 14px; font-size:14px; cursor:pointer; font-weight:700}
+  button:hover{ background:var(--accent2) }
+  .btn-secondary{background:rgba(255,255,255,.16); color:#fff; font-weight:600; border:1px solid rgba(255,255,255,.24)}
+  .progress{font-weight:bold; min-height:22px}
+  .bar{height:10px; background:rgba(255,255,255,.25); border-radius:999px; overflow:hidden; margin-top:6px}
+  .bar > span{display:block; height:100%; width:0%; background:#fff; border-radius:999px; transition:width .25s ease}
+  .error{display:none; margin-top:8px; background:#ff3b30; color:#fff; padding:8px; border-radius:8px; font-size:13px; white-space:pre-wrap}
+  .saveState{margin-top:6px; font-size:12px; opacity:.9}
+  .volatile{display:none; margin-top:8px; background:#ff9f0a; color:#000; padding:8px; border-radius:8px; font-size:13px}
+
+  /* Busca */
+  .findbar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); padding:6px 8px; border-radius:10px}
+  .findbar input{flex:1 1 240px; min-width:200px; padding:8px 10px; border-radius:8px; border:0; outline:none}
+  .find-count{font-size:12px; opacity:.9; min-width:56px; text-align:right}
+  .findopt{display:flex; align-items:center; gap:4px; font-size:12px; opacity:.95}
+  mark.hl{background:#ffda4a; color:#000; padding:0 2px; border-radius:3px}
+  mark.hl.active{background:#ffd000; outline:2px solid #fff}
+
+  /* Páginas */
+  details.page{border:1px solid rgba(255,255,255,.08); border-radius:10px; background:rgba(255,255,255,.03); margin-bottom:12px}
+  details.page summary{cursor:pointer; padding:10px 12px; font-weight:700; list-style:none; outline:none}
+  details.page[open] summary{background:rgba(255,255,255,.05)}
+  .page-tools{display:flex; gap:8px; padding:8px 12px; border-top:1px dashed rgba(255,255,255,.12); background:rgba(255,255,255,.02)}
+  .editable{
+    padding:14px; white-space:pre-wrap; line-height:1.55; font-size:15px;
+    background:#0f1317; border-top:1px solid rgba(255,255,255,.06);
+    outline:none; min-height:140px;
+  }
+  .editable:focus{box-shadow: inset 0 0 0 2px rgba(0,230,118,.5)}
+
+  /* Tabela de colunas (direita) */
+  table{width:100%; border-collapse:collapse; font-size:14px}
+  th, td{border:1px solid rgba(255,255,255,.2); padding:8px; vertical-align:top}
+  th{background:rgba(255,255,255,.08)}
+  td .cell-wrap{display:flex; align-items:center; gap:8px}
+  td .cell-text{flex:1 1 auto; word-break:break-word}
+  td .cell-del{flex:0 0 auto}
+  .row-selected{background:var(--hlrow)}
+  .muted{opacity:.75}
+  footer{opacity:.8; font-size:12px; margin-top:16px; text-align:center}
+</style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>PDF → Painel <span class="badge">com OCR</span></h1>
+        <p class="sub">Até 50 PDFs (sem duplicar). Filtro → Colunas. “Próxima/Anterior (doc)” varrem palavra por palavra com loop.</p>
+      </div>
+      <div style="min-width:280px">
+        <div class="progress">
+          <div id="progressText"></div>
+          <div class="bar"><span id="progressBar"></span></div>
+        </div>
+        <div class="saveState" id="saveState">⏳</div>
+      </div>
+    </header>
+
+    <!-- PAINEL -->
+    <div class="panel" id="resultsPanel">
+      <div class="panel-head">
+        <div class="panel-title" id="panelTitle">Resultados (nenhum documento)</div>
+        <div class="findbar">
+          <input id="findInput" type="text" placeholder="Buscar (Enter / Shift+Enter)"/>
+          <label class="findopt"><input type="checkbox" id="optCase"> Aa</label>
+          <label class="findopt"><input type="checkbox" id="optWhole"> Palavra inteira</label>
+          <label class="findopt"><input type="checkbox" id="optEnterNav" checked> Enter navega</label>
+          <button class="btn-secondary" id="findPrevBtn" type="button">◀</button>
+          <button id="findNextBtn" type="button">▶</button>
+          <span class="find-count" id="findCount">0/0</span>
+          <button class="btn-secondary" id="findClearBtn" type="button">Limpar</button>
+        </div>
+      </div>
+      <div class="panel-body" id="pagesContainer">
+        <div class="muted">Processe PDFs para ver as páginas aqui.</div>
+      </div>
+    </div>
+
+    <!-- MENUS + COLUNAS -->
+    <div class="below">
+      <!-- ESQUERDA -->
+      <div class="card">
+        <div class="row">
+          <input type="file" id="fileInput" accept="application/pdf" multiple />
+        </div>
+        <div class="row">
+          <select id="langSelect" title="Idioma OCR">
+            <option value="por+eng" selected>Português + Inglês</option>
+            <option value="por">Português</option>
+            <option value="eng">Inglês</option>
+            <option value="spa">Espanhol</option>
+            <option value="por+eng+spa">PT + EN + ES</option>
+          </select>
+          <select id="modeSelect" title="Modo de extração">
+            <option value="auto" selected>Automático</option>
+            <option value="text">Somente texto (PDF)</option>
+            <option value="ocr">Forçar OCR</option>
+          </select>
+          <input id="dpiInput" type="number" min="72" max="360" step="1" value="200" title="DPI base (maior = mais nítido/lento)"/>
+        </div>
+        <div class="row">
+          <label class="findopt" style="flex:1 1 160px">
+            <input type="checkbox" id="hiQuality" checked>
+            Alta precisão (OCR): DPI↑ + PSM otimizado + espaços preservados
+          </label>
+          <select id="psmSelect" title="PSM (segmentação de página)">
+            <option value="3">PSM 3 — automático</option>
+            <option value="6" selected>PSM 6 — bloco de texto uniforme</option>
+            <option value="11">PSM 11 — linha única</option>
+            <option value="12">PSM 12 — palavra única</option>
+          </select>
+        </div>
+        <div class="row">
+          <button id="convertBtn" type="button">Processar PDF(s)</button>
+          <button class="btn-secondary" id="clearBtn" type="button">Limpar painel</button>
+          <button class="btn-secondary" id="diagBtn" type="button">Testar ambiente</button>
+        </div>
+        <div class="error" id="errorBox" style="display:none"></div>
+        <div class="volatile" id="volatileBox">Aviso: armazenamento bloqueado. Usando modo alternativo. Faça backup JSON.</div>
+
+        <!-- BACKUP / JSON -->
+        <details class="card" style="margin-top:8px">
+          <summary><strong>Backup</strong> — arquivo</summary>
+          <div class="row">
+            <button id="exportJsonBtn" class="btn-secondary" type="button">Exportar backup (JSON)</button>
+            <button id="importJsonBtn" type="button">Importar backup (JSON)</button>
+            <input id="importFileInput" type="file" accept="application/json" style="display:none"/>
+          </div>
+        </details>
+
+        <details class="card" style="margin-top:8px">
+          <summary><strong>Backup</strong> — copiar & colar</summary>
+          <div class="row"><textarea id="jsonArea" rows="8" placeholder="Clique em 'Gerar JSON' para ver o estado atual…"></textarea></div>
+          <div class="row">
+            <button class="btn-secondary" id="genJsonBtn" type="button">Gerar JSON</button>
+            <button id="applyJsonBtn" type="button">Aplicar JSON</button>
+            <button class="btn-secondary" id="copyJsonBtn" type="button">Copiar JSON</button>
+          </div>
+        </details>
+
+        <footer>Feito com ❤️ por Nicolas</footer>
+      </div>
+
+      <!-- DIREITA: Planilha de Colunas -->
+      <div class="card">
+        <div class="row" style="align-items:center">
+          <input id="colNameInput" type="text" placeholder="Nome da coluna (ex.: EXAME)"/>
+          <button id="sendToColumnBtn" type="button">Enviar para essa coluna</button>
+          <label class="findopt" style="flex:0 0 auto">
+            <input type="checkbox" id="nextWordChk">
+            Próxima palavra (apenas na criação)
+          </label>
+        </div>
+        <div class="row">
+          <button class="btn-secondary" id="clearColumnsBtn" type="button">Limpar todas as colunas</button>
+          <div class="muted" style="flex:2 1 auto">Selecione uma linha e use Próxima/Anterior (doc) para preencher a célula com o próximo/prev. token global (loop).</div>
+        </div>
+        <div style="overflow:auto; max-height:64vh">
+          <table id="columnsTable">
+            <thead><tr id="columnsHead"></tr></thead>
+            <tbody id="columnsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- libs -->
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script>try{pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js"}catch(e){}</script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+  <script>
+  // ===== Refs / Estado =====
+  const $=id=>document.getElementById(id);
+  const LS_KEY="pdf_painel_cols_v7_tokens_loop";
+  const saveState=$("saveState"), errorBox=$("errorBox"), volatileBox=$("volatileBox");
+  const fileInput=$("fileInput"), langSelect=$("langSelect"), modeSelect=$("modeSelect"), dpiInput=$("dpiInput");
+  const convertBtn=$("convertBtn"), clearBtn=$("clearBtn"), diagBtn=$("diagBtn");
+  const exportJsonBtn=$("exportJsonBtn"), importJsonBtn=$("importJsonBtn"), importFileInput=$("importFileInput");
+  const genJsonBtn=$("genJsonBtn"), applyJsonBtn=$("applyJsonBtn"), copyJsonBtn=$("copyJsonBtn"), jsonArea=$("jsonArea");
+  const pagesContainer=$("pagesContainer"), panelTitle=$("panelTitle");
+  const progressText=$("progressText"), progressBar=$("progressBar");
+  const findInput=$("findInput"), findPrevBtn=$("findPrevBtn"), findNextBtn=$("findNextBtn"), findClearBtn=$("findClearBtn"), findCount=$("findCount");
+  const optCase=$("optCase"), optWhole=$("optWhole"), optEnterNav=$("optEnterNav");
+  const hiQuality=$("hiQuality"), psmSelect=$("psmSelect");
+  const colNameInput=$("colNameInput"), sendToColumnBtn=$("sendToColumnBtn"), clearColumnsBtn=$("clearColumnsBtn");
+  const columnsHead=$("columnsHead"), columnsBody=$("columnsBody");
+  const nextWordChk=$("nextWordChk");
+
+  // Estado principal
+  let allDocs=[];      // [{name, pages, texts:[...]}]
+  let pageTexts=[];    // todas as páginas em sequência
+  let storageMode="localStorage";
+
+  // Tabela/colunas
+  let colNames=[];     // ["EXAME", ...]
+  let colData=[];      // [ [ {text, raw, _offset}, ... ], ... ]
+  let selectedRowIndex = -1;
+
+  // NOVO: fluxo global de tokens após a 1ª ocorrência do termo + cursores por coluna
+  let colTokenStream=[];   // por coluna: [{word, lineIndex, rawLine}, ...] (cíclico conceitualmente)
+  let colTokenCursor=[];   // por coluna: índice atual no stream (-1 antes de começar)
+
+  // ===== Storage =====
+  const DB_NAME="robust_store_db", DB_STORE="kv";
+  function idbOpen(){ return new Promise((res,rej)=>{ const req=indexedDB.open(DB_NAME,1); req.onupgradeneeded=()=>req.result.createObjectStore(DB_STORE); req.onsuccess=()=>res(req.result); req.onerror=()=>rej(req.error||new Error("IDB erro")); });}
+  async function idbSet(key,val){ const db=await idbOpen(); return new Promise((res,rej)=>{ const tx=db.transaction(DB_STORE,"readwrite"); tx.objectStore(DB_STORE).put(val,key); tx.oncomplete=()=>res(); tx.onerror=()=>rej(tx.error||new Error("IDB tx erro")); });}
+  async function idbGet(key){ const db=await idbOpen(); return new Promise((res,rej)=>{ const tx=db.transaction(DB_STORE,"readonly"); const r=tx.objectStore(DB_STORE).get(key); r.onsuccess=()=>res(r.result||null); r.onerror=()=>rej(r.error||new Error("IDB get erro")); });}
+  function setSaveStatus(ok){ if (ok===true){ saveState.textContent="✔️ salvo"; saveState.style.opacity="1"; } else if (ok===false){ saveState.textContent="⚠️ volátil"; saveState.style.opacity="1"; } else { saveState.textContent="⏳"; saveState.style.opacity=".8"; } }
+  async function storageInit(){
+    try{ const t="__t"; localStorage.setItem(t,"1"); localStorage.removeItem(t); storageMode="localStorage"; setSaveStatus(true); return; }catch{}
+    try{ await idbSet("__t","1"); storageMode="indexedDB"; setSaveStatus(true); return; }catch{}
+    try{ storageMode="name"; setSaveStatus(false); volatileBox.style.display="block"; return; }catch{}
+    storageMode="memory"; setSaveStatus(false); volatileBox.style.display="block";
+  }
+  function storageSaveString(str){
+    if (storageMode==="localStorage"){ try{ localStorage.setItem(LS_KEY,str); setSaveStatus(true); return; }catch{} }
+    if (storageMode==="indexedDB"){ return idbSet(LS_KEY,str).then(()=>setSaveStatus(true)).catch(()=>setSaveStatus(false)); }
+    if (storageMode==="name"){ try{ window.name="STATE:"+str; setSaveStatus(false); return; }catch{} }
+    setSaveStatus(false);
+  }
+  async function storageLoadString(){
+    if (storageMode==="localStorage"){ try{ return localStorage.getItem(LS_KEY); }catch{} }
+    if (storageMode==="indexedDB"){ try{ return await idbGet(LS_KEY); }catch{} }
+    if (storageMode==="name"){ try{ return (typeof window.name==="string"&&window.name.startsWith("STATE:"))?window.name.slice(6):null; }catch{} }
+    return null;
+  }
+  function saveAll(){
+    const state={ allDocs, pageTexts, colNames, colData, selectedRowIndex, colTokenStream, colTokenCursor };
+    const s=JSON.stringify(state);
+    const r=storageSaveString(s);
+    if (r && r.then) r.catch(()=>{});
+  }
+  async function loadAll(){
+    await storageInit();
+    let state=null;
+    try{ const s=await storageLoadString(); if (s) state=JSON.parse(s); }catch{}
+    if (state){
+      allDocs = state.allDocs||[];
+      pageTexts = state.pageTexts||[];
+      colNames  = state.colNames||[];
+      colData   = state.colData||[];
+      selectedRowIndex = state.selectedRowIndex ?? -1;
+      colTokenStream = state.colTokenStream || [];
+      colTokenCursor = state.colTokenCursor || [];
+      rebuildPanelFromState();
+      renderColumnsTable();
+    }
+  }
+
+  // ===== Utils =====
+  function setProgress(msg,frac=null){
+    progressText.textContent=msg||"";
+    if(frac!==null){ const pct=Math.max(0,Math.min(100,Math.round(frac*100))); progressBar.style.width=pct+"%"; }
+  }
+  function showError(e){
+    errorBox.style.display="block";
+    errorBox.textContent=(typeof e==="string")?e: (e&&e.message)||String(e);
+  }
+  function clearError(){ errorBox.style.display="none"; errorBox.textContent=""; }
+
+  // ===== PDF / OCR =====
+  async function extractTextViaPDFjs(page){
+    const tc = await page.getTextContent({normalizeWhitespace:true});
+    const items = (tc.items||[]).map(it => ({ str: it.str||"", x:(it.transform&&it.transform[4])||0, y:(it.transform&&it.transform[5])||0 }));
+    const tol = 3; items.sort((a,b)=> b.y - a.y || a.x - b.x);
+    const lines = [];
+    for(const it of items){
+      let line = lines.find(l => Math.abs(l.y - it.y) <= tol);
+      if(!line){ line = {y: it.y, parts: []}; lines.push(line); }
+      line.parts.push(it);
+    }
+    const text = lines.map(l => l.parts.sort((a,b)=>a.x-b.x).map(p=>p.str).join(" ").replace(/\s+/g," ").trim()).join("\n");
+    return text.trim();
+  }
+  async function ocrPageViaTesseract(page,lang,scale,psm,hi){
+    const viewport=page.getViewport({scale});
+    const canvas=document.createElement("canvas");
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});
+    canvas.width=Math.floor(viewport.width); canvas.height=Math.floor(viewport.height);
+    await page.render({canvasContext:ctx,viewport}).promise;
+    const opts={ logger: m => { if (m.status==='recognizing text' && m.progress!=null) setProgress(`OCR… ${Math.round(m.progress*100)}%`, null); } };
+    if (hi){ opts.tessedit_pageseg_mode=Number(psm)||6; opts.preserve_interword_spaces="1"; } else { opts.tessedit_pageseg_mode=Number(psm)||3; }
+    const png=canvas.toDataURL("image/png");
+    const {data:{text}}=await Tesseract.recognize(png, lang, opts);
+    return (text||"").replace(/\s+\n/g,"\n").trim();
+  }
+
+  function makePageBlock(idx,content, fileLabel){
+    const d=document.createElement("details"); d.className="page"; d.open=(idx===0);
+    const s=document.createElement("summary"); s.textContent=`${fileLabel}`; d.appendChild(s);
+    const ed=document.createElement("div"); ed.className="editable"; ed.contentEditable="true"; ed.spellcheck=false; ed.dataset.pageIndex=String(idx); ed.textContent=content||"";
+    ed.addEventListener("input",()=>{ 
+      pageTexts[idx]=ed.textContent; 
+      // documento mudou: invalidar streams
+      colTokenStream=[]; colTokenCursor=[];
+      saveAll(); 
+    });
+    ed.addEventListener("paste",(e)=>{ e.preventDefault(); const t=(e.clipboardData||window.clipboardData).getData("text"); document.execCommand("insertText",false,t); });
+    d.appendChild(ed);
+    const tools=document.createElement("div"); tools.className="page-tools";
+    const b1=document.createElement("button"); b1.type="button"; b1.className="btn-secondary"; b1.textContent="Copiar seleção";
+    b1.addEventListener("click",()=>{ const sel=window.getSelection(); const txt=sel&&sel.rangeCount?(d.contains(sel.getRangeAt(0).commonAncestorContainer)?sel.toString():""):""; if(!txt){alert("Selecione um trecho nesta página.");return;} navigator.clipboard.writeText(txt); });
+    const b2=document.createElement("button"); b2.type="button"; b2.className="btn-secondary"; b2.textContent="Copiar página";
+    b2.addEventListener("click",()=>navigator.clipboard.writeText(ed.textContent||""));
+    tools.appendChild(b1); tools.appendChild(b2); d.appendChild(tools);
+    return d;
+  }
+
+  function rebuildPanelFromState(){
+    pagesContainer.innerHTML="";
+    if(!pageTexts.length){
+      pagesContainer.innerHTML = '<div class="muted">Processe PDFs para ver as páginas aqui.</div>';
+      panelTitle.textContent = "Resultados (nenhum documento)";
+      return;
+    }
+    let idx=0;
+    for(const doc of allDocs){
+      for(let p=0;p<doc.pages;p++){
+        const fileLabel = `${doc.name} — Página ${p+1}`;
+        pagesContainer.appendChild(makePageBlock(idx, pageTexts[idx] || "", fileLabel));
+        idx++;
+      }
+    }
+    panelTitle.textContent = `Resultados — ${allDocs.length} arquivo(s), ${pageTexts.length} página(s)`;
+    clearFind(); reapplyFind();
+  }
+
+  // ===== Busca (painel) =====
+  let flatMarks=[]; let findPos=-1;
+  const isWordChar=ch=>/[A-Za-zÀ-ÿ0-9_]/.test(ch);
+  function clearFind(){ pagesContainer.querySelectorAll(".editable").forEach((ed,i)=>{ ed.textContent=pageTexts[i]||""; }); flatMarks=[]; findPos=-1; findCount.textContent="0/0"; }
+  function escapeHtml(s){return s.replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));}
+  function doFind(q){
+    clearFind(); if(!q) return;
+    const caseS=!!optCase?.checked, whole=!!optWhole?.checked;
+    pagesContainer.querySelectorAll(".editable").forEach(ed=>{
+      const orig=ed.textContent||""; if(!orig) return;
+      const src=caseS?orig:orig.toLowerCase(), needle=caseS?q:q.toLowerCase(); if(!needle) return;
+      let parts=[], last=0, idx=src.indexOf(needle,0), found=false;
+      while(idx!==-1){
+        if(whole){
+          const before=orig[idx-1]||"", after=orig[idx+needle.length]||"";
+          if(isWordChar(before)||isWordChar(after)){ idx=src.indexOf(needle,idx+needle.length); continue; }
+        }
+        parts.push(escapeHtml(orig.slice(last,idx)));
+        parts.push(`<mark class="hl">${escapeHtml(orig.slice(idx,idx+needle.length))}</mark>`);
+        last=idx+needle.length; found=true; idx=src.indexOf(needle,last);
+      }
+      parts.push(escapeHtml(orig.slice(last)));
+      if(found){ ed.innerHTML=parts.join(""); flatMarks.push(...ed.querySelectorAll("mark.hl")); }
+    });
+    if(flatMarks.length){ findPos=0; activateMark(findPos,true); }
+    findCount.textContent=`${flatMarks.length?1:0}/${flatMarks.length}`;
+  }
+  function reapplyFind(){ const q=(findInput.value||"").trim(); if(q) doFind(q); }
+  function activateMark(i,open){
+    flatMarks.forEach(m=>m.classList.remove("active"));
+    const m=flatMarks[i]; if(!m) return;
+    m.classList.add("active");
+    if(open){ const block=m.closest("details.page"); if(block&&!block.open) block.open=true; }
+    m.scrollIntoView({behavior:"smooth",block:"center"});
+    findCount.textContent=`${i+1}/${flatMarks.length}`;
+  }
+  function findNext(){ if(!flatMarks.length) return; findPos=(findPos+1)%flatMarks.length; activateMark(findPos,true); }
+  function findPrev(){ if(!flatMarks.length) return; findPos=(findPos-1+flatMarks.length)%flatMarks.length; activateMark(findPos,true); }
+  document.addEventListener("keydown",(e)=>{
+    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="f"){ e.preventDefault(); findInput.focus(); findInput.select(); return; }
+    if(e.key==="Enter" && document.activeElement===findInput){ e.preventDefault(); if(e.shiftKey) findPrev(); else findNext(); return; }
+    if(e.key==="Enter" && !e.ctrlKey && !e.metaKey && !e.altKey){
+      const q=(findInput.value||"").trim(); if(!q) return;
+      if(optEnterNav && optEnterNav.checked){ e.preventDefault(); if(e.shiftKey) findPrev(); else findNext(); }
+    }
+  });
+  findInput.addEventListener("input",()=>doFind(findInput.value.trim()));
+  optCase?.addEventListener("change",()=>doFind(findInput.value.trim()));
+  optWhole?.addEventListener("change",()=>doFind(findInput.value.trim()));
+  findNextBtn.addEventListener("click",findNext);
+  findPrevBtn.addEventListener("click",findPrev);
+  findClearBtn.addEventListener("click",()=>{ findInput.value=""; clearFind(); findInput.focus(); });
+
+  // ===== Helpers de filtro =====
+  function splitAllLines(){
+    const out=[];
+    for(const txt of pageTexts){
+      if(!txt) continue;
+      const lines = txt.split(/\r?\n/);
+      for(const line of lines){ out.push(line); }
+    }
+    return out;
+  }
+  function nextWordFrom(raw, term, caseS, whole, startIdx=0){
+    if(!raw || !term) return { word:"", at:-1, len:0 };
+    const src = caseS ? raw : raw.toLowerCase();
+    const needle = caseS ? term : term.toLowerCase();
+    let idx=-1, len=0;
+
+    if(whole){
+      const esc = needle.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+      const flags = caseS ? "" : "i";
+      const rx = new RegExp(`(^|\\W)(${esc})(?=\\W|$)`, flags);
+      const m = rx.exec(src.slice(startIdx));
+      if(m){ idx = startIdx + m.index + (m[1] ? m[1].length : 0); len = m[2].length; }
+    }else{
+      idx = src.indexOf(needle, startIdx);
+      len = (idx>=0? needle.length:0);
+    }
+    if(idx<0) return { word:"", at:-1, len:0 };
+
+    const after = raw.slice(idx+len);
+    const m2 = after.match(/[^\S\r\n]*([A-Za-zÀ-ÿ0-9_%\-./]+)/);
+    const word = m2 ? m2[1] : "";
+    const consumed = (m2 && m2.index!=null) ? (idx+len + m2.index + (after.match(/^[^\S\r\n]*/)?.[0]?.length||0)) : (idx+len);
+    return { word, at: consumed, len: word.length };
+  }
+  function getFilteredItems(options={ nextWord:false }){
+    const q=(findInput.value||"").trim();
+    if(!q) return [];
+    const caseS=!!optCase?.checked, whole=!!optWhole?.checked;
+
+    const seen=new Set(); const out=[];
+    for(const txt of pageTexts){
+      if(!txt) continue;
+      const lines = txt.split(/\r?\n/);
+      for(const raw0 of lines){
+        const raw = (raw0||"").trim();
+        if(!raw) continue;
+        const hay = caseS ? raw : raw.toLowerCase();
+        const ndl = caseS ? q : q.toLowerCase();
+
+        let ok=false;
+        if(whole){
+          const esc = ndl.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+          const flags = caseS ? "" : "i";
+          const rx = new RegExp(`(^|\\W)${esc}(?=\\W|$)`, flags);
+          ok = rx.test(hay);
+        }else{
+          ok = hay.indexOf(ndl) >= 0;
+        }
+        if(!ok) continue;
+
+        const text = options.nextWord ? nextWordFrom(raw, q, caseS, whole).word : raw;
+        if(!text && options.nextWord) continue;
+
+        const key = raw + "||" + text;
+        if(!seen.has(key)){ seen.add(key); out.push({ text, raw }); }
+      }
+    }
+    return out;
+  }
+
+  // ===== TOKENS "Próxima/Anterior" (doc inteiro, palavra por palavra, loop) =====
+  function _tokenize(str){
+    // números com pontos/letras juntos viram um token só (ex.: 0305.2BE0.5CEB...)
+    return (str||"").match(/[A-Za-zÀ-ÿ0-9_%\-./]+/g) || [];
+  }
+  function _findTermIndexInLine(raw, term, caseS, whole){
+    if(!raw || !term) return -1;
+    const src = caseS ? raw : raw.toLowerCase();
+    const ndl = caseS ? term : term.toLowerCase();
+
+    if(whole){
+      const esc = ndl.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+      const flags = caseS ? "" : "i";
+      const rx = new RegExp(`(^|\\W)${esc}(?=\\W|$)`, flags);
+      const m = rx.exec(src);
+      return m ? (m.index + (m[1] ? m[1].length : 0)) : -1;
+    }else{
+      return src.indexOf(ndl);
+    }
+  }
+  function buildTokenStreamAfterTerm(term){
+    const caseS=!!optCase?.checked, whole=!!optWhole?.checked;
+    const lines = splitAllLines();
+    if(!lines.length) return [];
+
+    // 1ª ocorrência do termo
+    let startLine = -1, startPos = -1;
+    for(let i=0;i<lines.length;i++){
+      const raw = (lines[i]||"");
+      const pos = _findTermIndexInLine(raw, term, caseS, whole);
+      if(pos >= 0){
+        startLine = i;
+        startPos = pos + term.length; // posição depois do termo
+        break;
+      }
+    }
+    if(startLine<0) return [];
+
+    const out = [];
+
+    // tokens a partir da posição logo após o termo na startLine
+    {
+      const tail = (lines[startLine]||"").slice(startPos);
+      const toks = _tokenize(tail);
+      for(const w of toks){ out.push({ word:w, lineIndex:startLine, rawLine:lines[startLine] }); }
+    }
+    // resto até o fim
+    for(let i=startLine+1;i<lines.length;i++){
+      const toks = _tokenize(lines[i]||"");
+      for(const w of toks){ out.push({ word:w, lineIndex:i, rawLine:lines[i] }); }
+    }
+    // wrap: do começo até o termo
+    for(let i=0;i<startLine;i++){
+      const toks = _tokenize(lines[i]||"");
+      for(const w of toks){ out.push({ word:w, lineIndex:i, rawLine:lines[i] }); }
+    }
+    {
+      const head = (lines[startLine]||"").slice(0, startPos);
+      const toks = _tokenize(head);
+      for(const w of toks){ out.push({ word:w, lineIndex:startLine, rawLine:lines[startLine] }); }
+    }
+
+    return out;
+  }
+  function ensureTokenStream(c, term){
+    if(!colTokenStream[c]) colTokenStream[c] = [];
+    if(colTokenStream[c].__term !== term || !colTokenStream[c].length){
+      const stream = buildTokenStreamAfterTerm(term);
+      colTokenStream[c] = stream;
+      colTokenStream[c].__term = term;
+      colTokenCursor[c] = -1; // antes do primeiro
+    }
+    return colTokenStream[c];
+  }
+  // dir = +1 próximo | -1 anterior, com loop infinito
+  function docStep(c, dir){
+    const q=(findInput.value||"").trim();
+    if(!q){ alert("Digite o termo na busca (ex.: autenticidade)."); return; }
+
+    const stream = ensureTokenStream(c, q);
+    if(!stream.length){ alert("Termo não encontrado no documento."); return; }
+
+    let cur = (colTokenCursor[c] ?? -1) + dir;
+    const n = stream.length;
+    cur = ((cur % n) + n) % n; // wrap
+    colTokenCursor[c] = cur;
+
+    // grava na linha selecionada (ou 0)
+    let row = selectedRowIndex>=0 ? selectedRowIndex : 0;
+    if(!colData[c]) colData[c]=[];
+
+    const hit = stream[cur];
+    colData[c][row] = { text: hit.word, raw: hit.rawLine, _offset: 0 };
+
+    renderColumnsTable(); saveAll();
+  }
+
+  // ===== Colunas (render + ações) =====
+  function renderColumnsTable(){
+    // Cabeçalho
+    columnsHead.innerHTML="";
+    for(let c=0;c<colNames.length;c++){
+      if(!colTokenStream[c]) colTokenStream[c]=[];
+      if(colTokenCursor[c]==null) colTokenCursor[c]=-1;
+
+      const th=document.createElement("th");
+
+      const nameSpan=document.createElement("span");
+      nameSpan.textContent=colNames[c]||`Coluna ${c+1}`;
+      th.appendChild(nameSpan);
+
+      // Próx. palavra (linha) — usa a linha selecionada e avança dentro da MESMA linha-base da célula
+      const btnNextRow=document.createElement("button");
+      btnNextRow.className="btn-secondary"; btnNextRow.style.marginLeft="8px";
+      btnNextRow.textContent="Próx. palavra (linha)";
+      btnNextRow.title="Na linha selecionada desta coluna";
+      btnNextRow.addEventListener("click",()=>applyNextWordInSelectedRow(c));
+      th.appendChild(btnNextRow);
+
+      // Próxima / Anterior (doc) — tokens globais com loop
+      const btnDocNext=document.createElement("button");
+      btnDocNext.className="btn-secondary"; btnDocNext.style.marginLeft="8px";
+      btnDocNext.textContent="Próxima (doc)";
+      btnDocNext.title="Avança no fluxo global de tokens (loop).";
+      btnDocNext.addEventListener("click",()=>docStep(c,+1));
+      th.appendChild(btnDocNext);
+
+      const btnDocPrev=document.createElement("button");
+      btnDocPrev.className="btn-secondary"; btnDocPrev.style.marginLeft="8px";
+      btnDocPrev.textContent="Anterior (doc)";
+      btnDocPrev.title="Volta no fluxo global de tokens (loop).";
+      btnDocPrev.addEventListener("click",()=>docStep(c,-1));
+      th.appendChild(btnDocPrev);
+
+      // Remover coluna inteira
+      const btnDel=document.createElement("button");
+      btnDel.className="btn-secondary"; btnDel.style.marginLeft="8px"; btnDel.textContent="×";
+      btnDel.title="Remover esta coluna inteira";
+      btnDel.addEventListener("click",()=>{
+        colNames.splice(c,1);
+        colData.splice(c,1);
+        colTokenStream.splice(c,1);
+        colTokenCursor.splice(c,1);
+        renderColumnsTable(); saveAll();
+      });
+      th.appendChild(btnDel);
+
+      columnsHead.appendChild(th);
+    }
+    if(!colNames.length){ columnsHead.innerHTML = "<th class='muted'>Sem colunas</th>"; }
+
+    // Corpo (número de linhas = maior coluna)
+    columnsBody.innerHTML="";
+    const maxRows = colData.reduce((m,col)=>Math.max(m,(col?col.length:0)),0) || Math.max(1, selectedRowIndex+1);
+    for(let r=0;r<maxRows;r++){
+      const tr=document.createElement("tr");
+      if(r===selectedRowIndex) tr.classList.add("row-selected");
+      for(let c=0;c<colNames.length;c++){
+        const td=document.createElement("td");
+        const cell = (colData[c]||[])[r];
+
+        const wrap=document.createElement("div");
+        wrap.className="cell-wrap";
+
+        const span=document.createElement("div");
+        span.className="cell-text";
+        span.textContent = cell ? (cell.text||"") : "";
+        wrap.appendChild(span);
+
+        const del=document.createElement("button");
+        del.className="btn-secondary cell-del";
+        del.textContent="×";
+        del.title="Remover apenas esta célula";
+        del.addEventListener("click",(e)=>{
+          e.stopPropagation();
+          if(!colData[c]) colData[c]=[];
+          colData[c][r] = undefined;
+          renderColumnsTable(); saveAll();
+        });
+        wrap.appendChild(del);
+
+        td.appendChild(wrap);
+        tr.appendChild(td);
+      }
+      tr.addEventListener("click",()=>{
+        selectedRowIndex = (selectedRowIndex===r ? -1 : r);
+        renderColumnsTable(); saveAll();
+      });
+      columnsBody.appendChild(tr);
+    }
+  }
+
+  function applyNextWordInSelectedRow(c){
+    if(selectedRowIndex<0){ alert("Selecione uma linha na tabela de colunas."); return; }
+    if(!colData[c]) colData[c]=[];
+    const cell = colData[c][selectedRowIndex];
+    const q=(findInput.value||"").trim();
+    if(!q){ alert("Digite o termo na busca acima (ex.: EXAME)."); return; }
+
+    const caseS=!!optCase?.checked, whole=!!optWhole?.checked;
+    const raw = cell?.raw || "";
+    if(!raw){ alert("Esta célula não tem linha-base (raw). Primeiro crie a coluna com 'Enviar para essa coluna' ou use Próxima (doc)."); return; }
+
+    if(cell._offset==null) cell._offset = 0;
+    const { word, at, len } = nextWordFrom(raw, q, caseS, whole, cell._offset);
+    if(!word){ alert("Fim desta linha. Não há mais palavras após o termo."); return; }
+
+    cell.text = word;
+    cell._offset = at + len;
+    colData[c][selectedRowIndex] = cell;
+    renderColumnsTable(); saveAll();
+  }
+
+  // ===== Enviar para coluna =====
+  function ensureColumnByName(name){
+    let idx = colNames.indexOf(name);
+    if(idx===-1){
+      if(colNames.length>=20){ alert("Limite de 20 colunas atingido."); return -1; }
+      colNames.push(name);
+      colData.push([]);
+      colTokenStream.push([]);
+      colTokenCursor.push(-1);
+      idx = colNames.length - 1;
+      renderColumnsTable(); saveAll();
+    }
+    return idx;
+  }
+  sendToColumnBtn.addEventListener("click", ()=>{
+    const name=(colNameInput.value||"").trim() || (findInput.value||"").trim() || "Coluna";
+    const idx = ensureColumnByName(name);
+    if(idx<0) return;
+
+    const items = getFilteredItems({ nextWord: !!nextWordChk.checked });
+    if(!items.length){ alert("Nada encontrado com o filtro atual."); return; }
+
+    if(!colData[idx]) colData[idx]=[];
+    for(const it of items){
+      colData[idx].push({ text: it.text, raw: it.raw, _offset: 0 });
+    }
+    selectedRowIndex = Math.max(selectedRowIndex, colData[idx].length-1);
+    renderColumnsTable(); saveAll();
+  });
+  clearColumnsBtn.addEventListener("click", ()=>{
+    if(!confirm("Remover TODAS as colunas e dados?")) return;
+    colNames=[]; colData=[]; colTokenStream=[]; colTokenCursor=[]; selectedRowIndex=-1;
+    renderColumnsTable(); saveAll();
+  });
+
+  // ===== Processar PDFs (até 50, sem duplicar por nome) =====
+  async function processOnePDF(file){
+    let pdf;
+    try{
+      const ab=await file.arrayBuffer();
+      pdf=await pdfjsLib.getDocument({data:ab}).promise;
+    }catch(e){ showError("Falha ao abrir PDF. "+(e&&e.message||e)); return; }
+
+    const total=pdf.numPages;
+    const lang=(langSelect.value||"por+eng"), mode=(modeSelect.value||"auto");
+    let dpi = Math.max(72, Math.min(360, parseInt(dpiInput.value||"200",10)));
+    if (hiQuality.checked) dpi = Math.max(dpi, 240);
+    const scale = dpi/72;
+    const psm = Number(psmSelect.value||6);
+
+    const texts=[];
+    for(let i=1;i<=total;i++){
+      setProgress(`Processando ${file.name} — página ${i}/${total}…`, (i-1)/total);
+      const page=await pdf.getPage(i);
+
+      let t=""; 
+      if(mode!=="ocr"){ try{ t=await extractTextViaPDFjs(page); }catch{} }
+      const empty=!t || t.replace(/\s/g,"")==="";
+      if(mode==="ocr" || (mode==="auto" && empty)){
+        setProgress(`OCR ${file.name} — ${i}/${total}…`, (i-1+0.15)/total);
+        try{ t = await ocrPageViaTesseract(page, lang, scale, psm, hiQuality.checked); }catch{ t="(erro no OCR)"; }
+      }
+      texts.push(t||"");
+    }
+
+    allDocs.push({ name:file.name, pages:total, texts });
+    pageTexts.push(...texts);
+  }
+
+  convertBtn.addEventListener("click", async ()=>{
+    clearError();
+    try{
+      const files = Array.from(fileInput.files||[]);
+      if(!files.length){ alert("Selecione até 50 PDFs."); return; }
+      if(files.length>50){ alert("Selecione no máximo 50 PDFs."); return; }
+
+      // dedupe por nome
+      const existing = new Set(allDocs.map(d=>d.name.toLowerCase()));
+      const queue = files.filter(f=>!existing.has(f.name.toLowerCase()));
+      if(!queue.length){ alert("Todos os PDFs selecionados já foram carregados."); return; }
+
+      for(let i=0;i<queue.length;i++){
+        setProgress(`Abrindo ${queue[i].name} (${i+1}/${queue.length})…`, i/queue.length);
+        await processOnePDF(queue[i]);
+      }
+
+      rebuildPanelFromState();
+      setProgress("✅ Pronto! Edite, busque e copie.",1);
+
+      // documento mudou: invalidar streams
+      colTokenStream=[]; colTokenCursor=[];
+      saveAll();
+    }catch(e){
+      console.error(e);
+      showError(e); setProgress("❌ Erro.",null);
+    }
+  });
+
+  clearBtn.addEventListener("click",()=>{
+    if(!confirm("Limpar painel (páginas) e documentos carregados? As colunas ficam como estão.")) return;
+    pagesContainer.innerHTML='<div class="muted">Processe PDFs para ver as páginas aqui.</div>';
+    panelTitle.textContent="Resultados (nenhum documento)"; 
+    pageTexts=[]; allDocs=[];
+    setProgress("",0); progressBar.style.width="0%"; clearError(); clearFind();
+    colTokenStream=[]; colTokenCursor=[];
+    saveAll();
+  });
+
+  // Diagnóstico simples
+  diagBtn.addEventListener("click",async ()=>{
+    const report=[];
+    try{ report.push("pdfjsLib: "+!!window.pdfjsLib);}catch(e){report.push("pdfjsLib erro: "+e)}
+    try{ report.push("workerSrc: "+(pdfjsLib?.GlobalWorkerOptions?.workerSrc||"(vazio)")); }catch(e){ report.push("workerSrc erro: "+e); }
+    try{ report.push("Tesseract: "+!!window.Tesseract);}catch(e){report.push("Tesseract erro: "+e)}
+    report.push("storageMode: local");
+    showError("Diagnóstico:\n"+report.join("\n"));
+  });
+
+  // Backup
+  exportJsonBtn.addEventListener("click",()=>{
+    const blob=new Blob([JSON.stringify({allDocs,pageTexts,colNames,colData,selectedRowIndex,colTokenStream,colTokenCursor},null,2)],{type:"application/json;charset=utf-8"});
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="backup-painel.json"; a.click();
+  });
+  importJsonBtn.addEventListener("click",()=>importFileInput.click());
+  importFileInput.addEventListener("change",async (e)=>{
+    const f=e.target.files&&e.target.files[0]; if(!f) return;
+    try{
+      const txt=await f.text(); const obj=JSON.parse(txt);
+      if(!obj) throw new Error("Arquivo inválido.");
+      allDocs=obj.allDocs||[]; pageTexts=obj.pageTexts||[];
+      colNames=obj.colNames||[]; colData=obj.colData||[];
+      selectedRowIndex=obj.selectedRowIndex??-1;
+      colTokenStream=obj.colTokenStream||[]; colTokenCursor=obj.colTokenCursor||[];
+      rebuildPanelFromState(); renderColumnsTable(); saveAll(); alert("Backup importado!");
+    }catch(err){ alert("Falha ao importar: "+err.message); } finally{ importFileInput.value=""; }
+  });
+
+  genJsonBtn.addEventListener("click",()=>{ jsonArea.value = JSON.stringify({allDocs,pageTexts,colNames,colData,selectedRowIndex,colTokenStream,colTokenCursor}, null, 2); });
+  applyJsonBtn.addEventListener("click",()=>{ try{
+      const obj=JSON.parse(jsonArea.value||"");
+      if(!obj) throw new Error("JSON inválido.");
+      allDocs=obj.allDocs||[]; pageTexts=obj.pageTexts||[];
+      colNames=obj.colNames||[]; colData=obj.colData||[];
+      selectedRowIndex=obj.selectedRowIndex??-1;
+      colTokenStream=obj.colTokenStream||[]; colTokenCursor=obj.colTokenCursor||[];
+      rebuildPanelFromState(); renderColumnsTable(); saveAll(); alert("JSON aplicado!");
+    }catch(err){ alert("Falha ao aplicar: "+err.message); } });
+  copyJsonBtn.addEventListener("click",()=>{ navigator.clipboard.writeText(jsonArea.value||JSON.stringify({allDocs,pageTexts,colNames,colData,selectedRowIndex,colTokenStream,colTokenCursor}, null, 2)); });
+
+  // init
+  (async function init(){ await loadAll(); if(!pageTexts.length){ rebuildPanelFromState(); renderColumnsTable(); } console.log("✅ Pronto: Próxima/Anterior (doc) com loop de tokens."); })();
+  </script>
+</body>
+</html>
